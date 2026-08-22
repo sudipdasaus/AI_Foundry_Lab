@@ -1,0 +1,95 @@
+Installation of Python 3.13 in RHEL 10.X
+
+WHY DO WE NEED VIRTUAL ENV?
+
+1. Protects Your Operating SystemRHEL 10 relies heavily on Python to run system-critical management tools like dnf and yum. Installing lab packages globally could accidentally upgrade or overwrite system libraries, which can break your OS package manager.2. Prevents Dependency ConflictsDifferent Python projects often require different versions of the same library (e.g., Azure SDK v1.0 vs v2.0).Without an environment: Installing a library for this lab overwrites it globally, breaking your other code.With an environment: Each project gets its own private folder of packages, keeping them completely separate.
+
+[ My RHEL 10 System ]
+   └── System Python 3.12 (Hands off!)
+   └── Compiled Python 3.13 
+          └── 📂 Your Lab Virtual Environment (.venv)
+                 ├── Private copies of pip and python3.13
+                 └── 📦 Azure SDKs and Lab libraries
+
+1. sudo dnf groupinstall "Development Tools" => This sometimes gives error like below
+Error: 
+ Problem: package nss_db-2.39-126.el10_2.x86_64 from @System requires glibc(x86-64) = 2.39-126.el10_2, but none of the providers can be installed
+  - cannot install both glibc-2.39-128.el10_2.x86_64 from rhel-10-baseos-rhui-rpms and glibc-2.39-126.el10_2.x86_64 from @System
+  - cannot install both glibc-2.39-128.el10_2.x86_64 from rhel-10-baseos-rhui-rpms and glibc-2.39-126.el10_2.x86_64 from rhel-10-b
+
+To fix this run the same command with --skip-broken flag
+1.1 sudo dnf groupinstall "Development Tools" --skip-broken
+2. sudo dnf install openssl-devel libffi-devel bzip2-devel xz-devel zlib-devel readline-devel sqlite-devel
+
+# Python 3.13 Virtual Environment Commands
+1) Go to repository
+Command: cd /home/sudip/AI
+Why: Moves to the project folder before creating or verifying environments.
+---
+2) Check whether Python 3.13 already exists
+Command: command -v python3.13
+Why: Prints the path if Python 3.13 is already installed. If no output, it is not available on PATH.
+---
+3) Optional system install (requires root)
+Command: dnf install -y python3.13
+Why: Installs Python 3.13 from system packages.
+Note: This needs root privileges. If you get a superuser error, use the rootless method below.
+---
+4) Rootless method: install uv (no sudo)
+Command: curl -LsSf https://astral.sh/uv/install.sh | sh
+Why: Installs uv to your user directory so you can install Python versions without root.
+Expected install path:
+/home/sudip/.local/bin/uv
+---
+5) Install Python 3.13 with uv
+Command: ~/.local/bin/uv python install 3.13
+Why: Downloads and installs a local CPython 3.13 interpreter.
+Expected output contains:
+Installed Python 3.13.x
+---
+6) Backup existing virtual environment (if present)
+Command: if [ -d .venv ]; then mv .venv .venv.py312.backup.$(date +%Y%m%d%H%M%S); fi
+Why: Prevents loss of your old environment by renaming it with a timestamp.
+---
+7) Create a new .venv using Python 3.13
+Command: ~/.local/bin/uv venv --python 3.13 .venv
+Why: Creates a new virtual environment in .venv and pins it to Python 3.13.
+---
+8) Verify Python version inside .venv
+Command: .venv/bin/python --version
+---
+9) Verify interpreter path
+Command: .venv/bin/python -c "import sys; print(sys.executable)"
+Why: Confirms the interpreter is from this repository venv, not system Python.
+Expected:
+/home/sudip/AI/.venv/bin/python
+---
+10) Activate and deactivate venv for daily use
+Activate:
+source /home/sudip/AI/.venv/bin/activate
+Deactivate:
+deactivate
+Why:
+Activation makes python and pip point to .venv for your current shell session.
+---
+## 11) (Optional) Reinstall dependencies after recreating venv
+If you have requirements.txt:
+pip install -r requirements.txt
+
+If you only need OpenAI package:
+pip install openai
+
+Why:
+A newly created venv starts empty and needs project dependencies installed again.
+---
+
+## 12) Quick one-shot setup script (rootless)
+Run from /home/sudip/AI:
+command -v python3.13 || (curl -LsSf https://astral.sh/uv/install.sh | sh && ~/.local/bin/uv python install 3.13)
+if [ -d .venv ]; then mv .venv .venv.backup.$(date +%Y%m%d%H%M%S); fi
+~/.local/bin/uv venv --python 3.13 .venv
+.venv/bin/python --version
+.venv/bin/python -c "import sys; print(sys.executable)"
+
+Why:
+Automates install, backup, venv creation, and verification in one flow.
