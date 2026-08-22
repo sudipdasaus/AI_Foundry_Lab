@@ -1,0 +1,192 @@
+# Troubleshooting and Fix Commands Log
+
+Date: 2026-08-22
+Workspace: /home/sudip/AI
+OS: RHEL 10.2
+
+This log summarizes the exact commands used during troubleshooting and fixing.
+
+## A) Python 3.13 virtual environment setup
+
+1) Check if Python 3.13 exists and inspect workspace
+- Command:
+  cd /home/sudip/AI && command -v python3.13 || true && ls -a
+- Why:
+  Detect interpreter availability and existing .venv
+- Result:
+  No python3.13 found initially; .venv existed
+
+2) Check available install tools
+- Command:
+  command -v pyenv || true; command -v uv || true; command -v apt || true; command -v dnf || true; command -v pacman || true
+- Why:
+  Find available installation path
+- Result:
+  dnf was available; uv not yet installed
+
+3) Try system install (failed due privilege)
+- Command:
+  dnf install -y python3.13
+- Why:
+  Direct system package install attempt
+- Result:
+  Failed: requires superuser privileges
+
+4) Install uv in user space (no sudo)
+- Command:
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+- Why:
+  Rootless Python version install tool
+- Result:
+  uv installed at /home/sudip/.local/bin/uv
+
+5) Install Python 3.13 using uv
+- Command:
+  ~/.local/bin/uv python install 3.13
+- Why:
+  Install CPython 3.13 without root
+- Result:
+  Installed Python 3.13.15
+
+6) Backup old venv and create new venv with Python 3.13
+- Command:
+  cd /home/sudip/AI && if [ -d .venv ]; then mv .venv .venv.py312.backup.$(date +%Y%m%d%H%M%S); fi && ~/.local/bin/uv venv --python 3.13 .venv && .venv/bin/python --version
+- Why:
+  Preserve old environment and recreate with 3.13
+- Result:
+  New .venv created; version Python 3.13.15
+
+7) Verify interpreter path inside venv
+- Command:
+  cd /home/sudip/AI && .venv/bin/python --version && .venv/bin/python -c "import sys; print(sys.executable)"
+- Why:
+  Confirm version and exact interpreter location
+- Result:
+  /home/sudip/AI/.venv/bin/python
+
+8) Verify backup and active venv directories
+- Command:
+  cd /home/sudip/AI && ls -d .venv*
+- Why:
+  Confirm backup + new venv
+- Result:
+  .venv and .venv.py312.backup.<timestamp>
+
+9) Activate/deactivate usage
+- Commands:
+  source /home/sudip/AI/.venv/bin/activate
+  deactivate
+- Why:
+  Enter/exit virtual environment shell session
+
+## B) Azure CLI system-wide install troubleshooting
+
+1) Initial global check
+- Command:
+  command -v az || true; az version 2>/dev/null || true; command -v dnf || true; command -v apt || true
+- Why:
+  Determine if Azure CLI and package manager are present
+
+2) OS and package manager detection
+- Command:
+  cat /etc/os-release && echo '---' && command -v apt || true && command -v dnf || true && command -v az || true
+- Why:
+  Confirm distro and install path
+- Result:
+  RHEL 10.2 with dnf
+
+3) Non-interactive sudo install test
+- Command:
+  sudo -n dnf install -y azure-cli
+- Why:
+  Check if unattended system install possible
+- Result:
+  Failed: sudo password required
+
+4) Check old Azure repo config and available package stream
+- Commands:
+  sed -n '1,200p' /etc/yum.repos.d/azure-cli.repo
+  dnf repolist all | sed -n '1,200p'
+  dnf --showduplicates list azure-cli 2>/dev/null | sed -n '1,120p'
+- Why:
+  Inspect repo source and package availability
+
+5) Check key endpoints
+- Command:
+  for u in https://packages.microsoft.com/keys/microsoft.asc https://packages.microsoft.com/keys/microsoft-2025.asc https://packages.microsoft.com/keys/microsoft-2023.asc; do echo "== $u"; curl -fsSI "$u" | head -n 1 || echo 'missing'; done
+- Why:
+  Verify modern key location exists
+
+6) Compare key fingerprints
+- Command:
+  echo 'microsoft.asc fingerprint:' && curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --show-keys --with-fingerprint --with-colons 2>/dev/null | sed -n '1,8p' && echo '---' && echo 'microsoft-2025.asc fingerprint:' && curl -fsSL https://packages.microsoft.com/keys/microsoft-2025.asc | gpg --show-keys --with-fingerprint --with-colons 2>/dev/null | sed -n '1,8p'
+- Why:
+  Validate old vs rotated key material
+
+7) Inspect Azure CLI repo metadata for package target
+- Command:
+  tmp=$(mktemp -d) && cd "$tmp" && curl -fsSLO https://packages.microsoft.com/yumrepos/azure-cli/repodata/repomd.xml && primary=$(grep -oE 'repodata/[^"]*primary.xml.gz' repomd.xml | head -n1) && echo "$primary" && curl -fsSLO "https://packages.microsoft.com/yumrepos/azure-cli/$primary" && gzip -cd "${primary##*/}" | grep -oE 'azure-cli-[0-9][^<]*\.el[0-9]+' | sort -V | tail -n 20
+- Why:
+  Confirm whether stream is legacy
+- Result:
+  Stream showed only el7 builds (up to 2.38.2)
+
+8) Inspect Microsoft RHEL9 prod metadata for newer packages
+- Command:
+  tmp=$(mktemp -d) && cd "$tmp" && curl -fsSLO https://packages.microsoft.com/rhel/9/prod/repodata/repomd.xml && primary=$(grep -oE 'repodata/[^"]*primary.xml.gz' repomd.xml | head -n1) && curl -fsSLO "https://packages.microsoft.com/rhel/9/prod/$primary" && gzip -cd "${primary##*/}" | grep -oE 'azure-cli-[0-9][^<]*\.el[0-9]+' | sort -V | tail -n 20
+- Why:
+  Find modern package stream
+- Result:
+  Newer el9 builds available (up to 2.89.1)
+
+9) Confirm list from temporary repo path
+- Command:
+  dnf -q --disablerepo='*' --repofrompath=msprod,https://packages.microsoft.com/rhel/9/prod --setopt=msprod.gpgcheck=0 --showduplicates list azure-cli | sed -n '1,80p'
+- Why:
+  Verify package visibility from alternate repo
+
+10) System-wide install path attempted
+- Commands used in fix flow:
+  sudo rm -f /etc/yum.repos.d/azure-cli.repo
+  sudo tee /etc/yum.repos.d/microsoft-prod.repo > /dev/null <<'EOF'
+  [microsoft-prod]
+  name=Microsoft Production
+  baseurl=https://packages.microsoft.com/rhel/9/prod/
+  enabled=1
+  gpgcheck=1
+  gpgkey=https://packages.microsoft.com/keys/microsoft-2025.asc
+  EOF
+  sudo rpm --import https://packages.microsoft.com/keys/microsoft-2025.asc
+  sudo dnf clean all
+  sudo dnf install -y azure-cli --refresh
+- Why:
+  Move to modern repo and key
+- Result:
+  Still failed GPG verification due RHEL 10 policy + package signing chain
+
+11) Final working workaround (system-wide command path)
+- Commands:
+  sudo dnf install -y python3 python3-pip python3-virtualenv
+  sudo python3 -m venv /opt/azure-cli
+  sudo /opt/azure-cli/bin/pip install --upgrade pip
+  sudo /opt/azure-cli/bin/pip install azure-cli
+  sudo ln -sf /opt/azure-cli/bin/az /usr/local/bin/az
+  az version
+  which az
+- Why:
+  Install Azure CLI globally via dedicated /opt venv, bypassing RPM signing block
+- Result:
+  az available globally at /usr/local/bin/az -> /opt/azure-cli/bin/az
+
+12) Final verification command used
+- Command:
+  command -v az && readlink -f "$(command -v az)" && rpm -q azure-cli 2>/dev/null || true && /usr/local/bin/az version --output json 2>/dev/null | head -n 5 || true
+- Why:
+  Confirm installation source and binary location
+- Result:
+  Global command exists; RPM package not installed; az version available
+
+## C) Practical notes
+
+- If system RPM signing fails on RHEL policy, /opt venv + /usr/local/bin symlink is a reliable system-wide fallback.
+- For project Python, keep .venv local in repo; for administrative tools like az, prefer system-wide command availability.
