@@ -1,0 +1,8 @@
+Setup VScode for Azure Foundry Account:
+
+How to change it in VScode:
+Open Settings: Ctrl+,
+Search for microsoft-authentication.implementation (or just "Microsoft Authentication").
+Set it to msal-no-broker from msal.
+Reload the window: Ctrl+Shift+P → "Developer: Reload Window".
+
